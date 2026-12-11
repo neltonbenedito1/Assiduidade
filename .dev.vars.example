@@ -1,0 +1,3 @@
+JWT_SECRET=troque-por-um-segredo-longo
+ADMIN_EMAIL=admin@empresa.com
+ADMIN_PASSWORD=troque-esta-palavra-passe

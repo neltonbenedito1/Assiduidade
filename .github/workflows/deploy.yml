@@ -1,0 +1,36 @@
+name: Deploy Cloudflare Worker
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+env:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install
+      - run: npm run build
+      # 1) Cria a base D1 se ainda não existir e escreve o id no wrangler.toml (só no runner)
+      - name: Garantir base D1
+        run: |
+          npx wrangler d1 create assiduidade || true
+          ID=$(npx wrangler d1 list --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).find(x=>x.name==='assiduidade').uuid))")
+          sed -i "s/^database_id = .*/database_id = \"$ID\"/" wrangler.toml
+      - name: Garantir bucket R2 (anexos, fotografias, logótipo)
+        run: npx wrangler r2 bucket create assiduidade-files || true
+      # 2) Aplica as migrações versionadas em /migrations (cria/atualiza as tabelas)
+      - run: npx wrangler d1 migrations apply assiduidade --remote
+      # 3) Publica o Worker (API + frontend)
+      - run: npx wrangler deploy
+      # 4) Segredos do Worker, vindos dos Secrets do GitHub
+      - name: Segredos do Worker
+        run: node -e "const e=process.env;console.log(JSON.stringify(Object.fromEntries(['JWT_SECRET','ADMIN_EMAIL','ADMIN_PASSWORD','RESEND_API_KEY','MAIL_FROM','TELEGRAM_BOT_TOKEN'].filter(k=>e[k]).map(k=>[k,e[k]]))))" > /tmp/secrets.json && npx wrangler secret bulk /tmp/secrets.json
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
